@@ -1,3 +1,7 @@
+> **Seminar fork (T4: Vector Clocks vs. HB Sets).** This clone adds
+> telemetry to `src/grace.py`, test programs in `races/` and progress
+> notes in [`docs/`](docs/README.md). The original README follows.
+
 # Grace
 
 Grace is a prototype race detector for Golang based on what we call *happens-before sets* (HB-sets).

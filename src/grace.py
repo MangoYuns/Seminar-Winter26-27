@@ -196,6 +196,16 @@ class DataRace():
     return self.drType == 'wr'
 
 
+# ---------------------------------------------------------------------------
+# Telemetry (added for the vector-clock vs. HB-set study).
+# Set GRACE_TELEMETRY=0 to silence it. Every rule call dumps the HB set of
+# each process, each variable's (last write, reads) and each channel queue,
+# and records one row per event for Grace.save_telemetry(path).
+# ---------------------------------------------------------------------------
+import os as _os
+TELEMETRY = _os.environ.get("GRACE_TELEMETRY", "1") != "0"
+
+
 class Grace():
   def __init__(self, verbose=True):
     self.fsh = Fresh()
@@ -210,8 +220,43 @@ class Grace():
     # cid -> Chan
     self.chans = {}
 
+    # telemetry rows, one per traced event
+    self.tel_rows = []
+
   def fresh(self):
     return self.fsh.fresh()
+
+  def _tel(self, op, *args, race=None, indent=""):
+    '''Telemetry: dump all sets after a rule fires and record a CSV row.'''
+    sizes = {pid: len(list(self.procs[pid].hb)) for pid in self.procs}
+    self.tel_rows.append({"step": len(self.tel_rows), "op": op,
+                          "args": " ".join(str(a) for a in args),
+                          "race": "" if race is None else race,
+                          "total_hb": sum(sizes.values()),
+                          **{"hb_p%s" % pid: n for pid, n in sizes.items()}})
+    if not TELEMETRY:
+      return
+    tag = "" if race is None else "  <-- RACE (%s)" % race
+    print("%s[TEL] %s %s%s" % (indent, op, " ".join(str(a) for a in args), tag))
+    for pid in self.procs:
+      print("%s      proc %s |HB|=%d: %s" % (indent, pid, sizes[pid], self.procs[pid].hb))
+    for v in self.vs:
+      print("%s      var  %s" % (indent, self.vs[v]))
+    for c in self.chans:
+      print("%s      chan %s" % (indent, self.chans[c]))
+
+  def save_telemetry(self, path):
+    '''Write the recorded telemetry rows to a CSV file.'''
+    import csv
+    cols = []
+    for r in self.tel_rows:
+      for k in r:
+        if k not in cols:
+          cols.append(k)
+    with open(path, "w", newline="") as f:
+      w = csv.DictWriter(f, fieldnames=cols)
+      w.writeheader()
+      w.writerows(self.tel_rows)
 
   def printProcs(self, fmt=None):
     if fmt == None:
@@ -288,6 +333,7 @@ class Grace():
   
     assert(pid == None or pid in self.procs.keys())
     pids = [pid] if pid != None else self.procs.keys()
+    _before = {p: len(list(self.procs[p].hb)) for p in pids}
     for pid in pids:
       for event in list(self.procs[pid].hb):
         #print(event)
@@ -307,6 +353,11 @@ class Grace():
             self.procs[pid].hb.remove(event)
         else:
           assert(False)
+    if TELEMETRY:
+      for p in _before:
+        n = len(list(self.procs[p].hb))
+        print("    [TEL] gc proc %s: |HB| %d -> %d (collected %d)" % (p, _before[p], n, _before[p] - n))
+    self._tel("gc", "" if pid is None else pid, indent="    ")
   
   
   def go(self, ppid, cpid):
@@ -337,6 +388,7 @@ class Grace():
       message += "  %s" % self.vs[var]
       if self.verbose:
         print(message)
+      self._tel('write', pid, var, race='ww')
       return DataRace('ww', message)
   
     # Check for read-write race
@@ -346,12 +398,14 @@ class Grace():
       message += "  %s" % self.vs[var]
       if self.verbose:
         print(message)
+      self._tel('write', pid, var, race='rw')
       return DataRace('rw', message)
   
     event = Event.write(self.fresh(),var)
     self.vs[var].write(event) # Update memory
     proj = self.procs[pid].hb.proj(var)  # To be subtracted from HB
     self.procs[pid].write(w, self.vs[var].rds, event, proj) # Update proc
+    self._tel('write', pid, var)
   
   
   def read(self, pid, var):
@@ -371,6 +425,7 @@ class Grace():
       message += "  %s" % self.vs[var]
       if self.verbose:
         print(message)
+      self._tel('read', pid, var, race='wr')
       return DataRace('wr', message)
     
     # Create a read event, update var (ie. memory) and proc
@@ -378,6 +433,7 @@ class Grace():
     proj = self.procs[pid].hb.proj(var)  # To be subtracted from HBs
     self.vs[var].read(event, proj) # Update memory
     self.procs[pid].read(w, event, proj) # Update proc
+    self._tel('read', pid, var)
   
   
   def send(self, pid, chan):
@@ -392,8 +448,11 @@ class Grace():
     hb   = HB.new(self.procs[pid].hb)
     hbpp = self.chans[chan].send(hb)
     self.procs[pid].hb.update(hbpp)
+    if TELEMETRY:
+      print("[TEL] send %s %s: proc %s learns %s" % (pid, chan, pid, hbpp))
     self.gc(pid)
     assert(self.procs[pid].hb != None)
+    self._tel('send', pid, chan)
   
   
   def recv(self, pid, chan):
@@ -406,8 +465,11 @@ class Grace():
     hb   = HB.new(self.procs[pid].hb)
     hbpp = self.chans[chan].recv(hb)
     self.procs[pid].hb.update(hbpp)
+    if TELEMETRY:
+      print("[TEL] recv %s %s: proc %s learns %s" % (pid, chan, pid, hbpp))
     self.gc(pid)
     assert(self.procs[pid].hb != None)
+    self._tel('recv', pid, chan)
   
   
   def close(self, pid, chan):
