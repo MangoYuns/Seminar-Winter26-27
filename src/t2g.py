@@ -86,6 +86,37 @@ class StateMachine:
 
 
 
+# Seminar addition (not in upstream Grace): handle unbuffered channels.
+# Grace models only buffered channels, so a rendezvous on an unbuffered
+# channel A is encoded as two capacity-1 channels: the message on A and an
+# acknowledgement on A_ack. The receiver learns the sender's HB set (send A,
+# recv A) and the sender learns the receiver's (send A_ack, recv A_ack), which
+# matches the Go memory model rule for unbuffered channels.
+# Set GRACE_RENDEZVOUS=0 to get upstream behaviour.
+SYNC_RENDEZVOUS = os.environ.get("GRACE_RENDEZVOUS", "1") != "0"
+
+def match_racesync(lines, pos, s_acquire, s_release):
+  if pos + 3 >= len(lines):
+    return None
+  pats = [s_release, s_acquire, s_release, s_acquire]
+  ms = [pats[i].match(lines[pos+i]) for i in range(4)]
+  if not all(ms):
+    return None
+  tids = [m.group(1) for m in ms]
+  addrs = set("0x%x" % int(m.group(2), 16) for m in ms)
+  x, y = tids[0], tids[1]
+  if len(addrs) != 1 or x == y or tids != [x, y, y, x]:
+    return None
+  return (x, y, addrs.pop())
+
+def rendezvous(gr, snd, rcv, addr):
+  ack = addr + "_ack"
+  if addr not in gr.chans: gr.mkchan(addr, 1)
+  if ack not in gr.chans: gr.mkchan(ack, 1)
+  print("t2g: rendezvous %s -> %s on %s" % (snd, rcv, addr))
+  gr.send(snd, addr); gr.recv(rcv, addr)
+  gr.send(rcv, ack);  gr.recv(snd, ack)
+
 def parse(fhandle):
   potential_chans = {}
 
@@ -112,8 +143,13 @@ def parse(fhandle):
   s_func_enter = re.compile('__tsan_func_enter,.*,tid=(.*),.*,(.*)')
   s_func_exit = re.compile('__tsan_func_exit,.*,tid=(.*)')
   idx = 0
-  for line in fhandle:
+  lines = fhandle.readlines()
+  skip = 0
+  for pos, line in enumerate(lines):
     idx += 1
+    if skip:
+      skip -= 1
+      continue
     dbgCtx['idx'] = idx
     dbgCtx['line'] = line
     if DEBUG and VERBOSE:
@@ -208,6 +244,23 @@ def parse(fhandle):
       (curr[tid], ss[tid]) = StateMachine.run(curr[tid], ss[tid], [("acquire", {'tid': tid, 'addr': addr})])
       continue
     r = s_release.match(line)
+    if r and SYNC_RENDEZVOUS:
+      # Seminar addition: unbuffered channels. Go's runtime calls racesync()
+      # for a rendezvous, which shows up as four consecutive lines on the
+      # channel address A: release(X) acquire(Y) release(Y) acquire(X).
+      rv = match_racesync(lines, pos, s_acquire, s_release)
+      if rv:
+        (x, y, addr) = rv
+        if curr.get(x) == "send":
+          snd, rcv = x, y
+        elif curr.get(y) == "send":
+          snd, rcv = y, x
+        else:
+          raise AssertionError("racesync without pending chansend: %s" % rv)
+        curr[snd] = "init"; ss[snd] = None
+        rendezvous(gr, snd, rcv, addr)
+        skip = 3
+        continue
     if r:
       tid = r.group(1)
       addr = "0x%x" % (int(r.group(2),16))
