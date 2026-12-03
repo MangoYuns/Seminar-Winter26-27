@@ -1,7 +1,5 @@
-// Program C: race-free, but heavily interleaved.
-// N goroutines pass ownership of `shared` around a ring of channels.
-// Each one reads and writes `shared` only while it holds the token,
-// so every access is ordered by a send->receive edge.
+// Program C: no race.
+// A token goes around a ring of goroutines; only the holder touches shared.
 package main
 
 import "fmt"
@@ -21,17 +19,17 @@ func main() {
 		go func(id int) {
 			for r := 0; r < Rounds; r++ {
 				<-ring[id]   // take the token
-				shared += id // safe: we own `shared` now
+				shared += id // safe: we hold the token
 				next := (id + 1) % N
 				if id == N-1 && r == Rounds-1 {
 					done <- true
 					return
 				}
-				ring[next] <- true // hand the token on
+				ring[next] <- true // pass the token on
 			}
 		}(i)
 	}
-	ring[0] <- true // start the token at goroutine 0
+	ring[0] <- true // start the token
 	<-done
 	fmt.Println("shared =", shared)
 }

@@ -6,16 +6,16 @@ grace: write 1 0x54dfb0
 func_exit  runtime.doInit 1
 grace: go 1 3
 grace: go 1 4
-grace: send 4 0xc000030220
+grace: send 4 0xc000022220
 grace: go 1 5
-grace: recv 1 0xc000030220
-grace: send 5 0xc000030228
-grace: recv 1 0xc000030228
+grace: send 5 0xc000022228
+grace: recv 1 0xc000022220
+grace: recv 1 0xc000022228
 func_enter  runtime.doInit 1
 grace: write 1 0x524a00
 grace: write 1 0x524a08
 func_exit  runtime.doInit 1
-grace: close 1 0xc000082010
+grace: close 1 0xc00002c070
 func_enter  runtime.main 1
 grace: go 1 6
 func_enter  runtime.goexit 6
@@ -23,56 +23,56 @@ grace: read 6 0x524a00
 grace: go 1 7
 grace: write 1 0x54dfb8
 grace: read 1 0x524a00
-grace: send 1 0xc000092060
-grace: recv 6 0xc000092060
+grace: send 1 0xc000022290
+grace: recv 6 0xc000022290
 grace: read 1 0x524a00
-grace: send 1 0xc000092061
+grace: send 1 0xc000022291
 grace: read 1 0x524a08
 func_enter  runtime.goexit 7
 grace: read 7 0x524a00
-grace: recv 7 0xc000092061
-grace: read 7 0x54dfb8
-grace: read 7 0x524a08
-grace: send 7 0xc0000920d0
-grace: recv 1 0xc0000920d0
-grace: send 7 0xc000092140
-func_exit  runtime.goexit 7
-WARNING: go_end 7
 grace: read 6 0x54dfb8
 grace: read 6 0x524a08
-grace: send 6 0xc0000920d1
-grace: send 6 0xc000092141
+grace: recv 7 0xc000022291
+grace: send 6 0xc000022300
+grace: read 7 0x54dfb8
+grace: read 7 0x524a08
+grace: recv 1 0xc000022300
+grace: send 7 0xc000022301
+grace: send 6 0xc000022370
 func_exit  runtime.goexit 6
 WARNING: go_end 6
+grace: send 7 0xc000022371
+func_exit  runtime.goexit 7
+WARNING: go_end 7
 grace: read 1 0x524a08
-grace: recv 1 0xc0000920d1
+grace: recv 1 0xc000022301
 grace: write 1 0x54dfb8
-grace: recv 1 0xc000092140
-grace: recv 1 0xc000092141
+grace: recv 1 0xc000022370
+grace: recv 1 0xc000022371
 func_exit  runtime.main 1
 
-proc[0]: HB([('w', 0, '0x54e443'), ('w', 9, '0x54dfb8'), ('w', 2, '0x54dfb0'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08')])
-proc[1]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 7, '0x524a08'), ('w', 20, '0x54dfb8'), ('r', 18, '0x524a08'), ('r', 8, '0x524a00'), ('r', 19, '0x524a08'), ('w', 3, '0x54dfb0'), ('r', 12, '0x524a00'), ('w', 5, '0x524a00'), ('r', 14, '0x524a00')])
-proc[2]: HB([('w', 0, '0x54e443'), ('w', 9, '0x54dfb8'), ('w', 2, '0x54dfb0'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08')])
-proc[3]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 9, '0x54dfb8'), ('w', 3, '0x54dfb0'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08')])
-proc[4]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 9, '0x54dfb8'), ('w', 3, '0x54dfb0'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08')])
-proc[5]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 9, '0x54dfb8'), ('w', 3, '0x54dfb0'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08')])
-proc[6]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('r', 17, '0x54dfb8'), ('w', 7, '0x524a08'), ('w', 3, '0x54dfb0'), ('r', 18, '0x524a08'), ('r', 8, '0x524a00'), ('w', 5, '0x524a00'), ('w', 10, '0x54dfb8')])
-proc[7]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 7, '0x524a08'), ('r', 15, '0x54dfb8'), ('w', 3, '0x54dfb0'), ('r', 12, '0x524a00'), ('r', 14, '0x524a00'), ('w', 5, '0x524a00'), ('r', 16, '0x524a08'), ('w', 10, '0x54dfb8')])
+proc[0]: HB([('w', 2, '0x54dfb0'), ('w', 0, '0x54e443'), ('w', 9, '0x54dfb8'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08')])
+proc[1]: HB([('r', 18, '0x524a08'), ('w', 20, '0x54dfb8'), ('r', 19, '0x524a08'), ('w', 0, '0x54e443'), ('r', 12, '0x524a00'), ('r', 14, '0x524a00'), ('w', 3, '0x54dfb0'), ('w', 5, '0x524a00'), ('r', 1, '0x54e443'), ('r', 8, '0x524a00'), ('w', 7, '0x524a08')])
+proc[2]: HB([('w', 2, '0x54dfb0'), ('w', 0, '0x54e443'), ('w', 9, '0x54dfb8'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08')])
+proc[3]: HB([('w', 0, '0x54e443'), ('w', 3, '0x54dfb0'), ('w', 9, '0x54dfb8'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08'), ('r', 1, '0x54e443')])
+proc[4]: HB([('w', 0, '0x54e443'), ('w', 3, '0x54dfb0'), ('w', 9, '0x54dfb8'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08'), ('r', 1, '0x54e443')])
+proc[5]: HB([('w', 0, '0x54e443'), ('w', 3, '0x54dfb0'), ('w', 9, '0x54dfb8'), ('w', 4, '0x524a00'), ('w', 6, '0x524a08'), ('r', 1, '0x54e443')])
+proc[6]: HB([('w', 7, '0x524a08'), ('r', 15, '0x54dfb8'), ('r', 16, '0x524a08'), ('w', 0, '0x54e443'), ('r', 8, '0x524a00'), ('w', 3, '0x54dfb0'), ('w', 10, '0x54dfb8'), ('w', 5, '0x524a00'), ('r', 1, '0x54e443')])
+proc[7]: HB([('w', 7, '0x524a08'), ('r', 17, '0x54dfb8'), ('r', 18, '0x524a08'), ('w', 0, '0x54e443'), ('r', 12, '0x524a00'), ('r', 14, '0x524a00'), ('w', 3, '0x54dfb0'), ('w', 10, '0x54dfb8'), ('w', 5, '0x524a00'), ('r', 1, '0x54e443')])
 
 0x54e443, 0, HB([('r', 1, '0x54e443')])
 0x54dfb0, 3, HB([])
-0x524a00, 5, HB([('r', 12, '0x524a00'), ('r', 8, '0x524a00'), ('r', 14, '0x524a00')])
-0x524a08, 7, HB([('r', 18, '0x524a08'), ('r', 19, '0x524a08')])
+0x524a00, 5, HB([('r', 8, '0x524a00'), ('r', 14, '0x524a00'), ('r', 12, '0x524a00')])
+0x524a08, 7, HB([('r', 19, '0x524a08'), ('r', 18, '0x524a08')])
 0x54dfb8, 20, HB([])
 
 grace: gc 
-Removing  ('w', 9, '0x54dfb8')  from proc  0
 Removing  ('w', 2, '0x54dfb0')  from proc  0
+Removing  ('w', 9, '0x54dfb8')  from proc  0
 Removing  ('w', 4, '0x524a00')  from proc  0
 Removing  ('w', 6, '0x524a08')  from proc  0
-Removing  ('w', 9, '0x54dfb8')  from proc  2
 Removing  ('w', 2, '0x54dfb0')  from proc  2
+Removing  ('w', 9, '0x54dfb8')  from proc  2
 Removing  ('w', 4, '0x524a00')  from proc  2
 Removing  ('w', 6, '0x524a08')  from proc  2
 Removing  ('w', 9, '0x54dfb8')  from proc  3
@@ -84,19 +84,19 @@ Removing  ('w', 6, '0x524a08')  from proc  4
 Removing  ('w', 9, '0x54dfb8')  from proc  5
 Removing  ('w', 4, '0x524a00')  from proc  5
 Removing  ('w', 6, '0x524a08')  from proc  5
-Removing  ('r', 17, '0x54dfb8')  from proc  6
+Removing  ('r', 15, '0x54dfb8')  from proc  6
+Removing  ('r', 16, '0x524a08')  from proc  6
 Removing  ('w', 10, '0x54dfb8')  from proc  6
-Removing  ('r', 15, '0x54dfb8')  from proc  7
-Removing  ('r', 16, '0x524a08')  from proc  7
+Removing  ('r', 17, '0x54dfb8')  from proc  7
 Removing  ('w', 10, '0x54dfb8')  from proc  7
 
 proc[0]: HB([('w', 0, '0x54e443')])
-proc[1]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 7, '0x524a08'), ('w', 20, '0x54dfb8'), ('r', 18, '0x524a08'), ('r', 8, '0x524a00'), ('r', 19, '0x524a08'), ('w', 3, '0x54dfb0'), ('r', 12, '0x524a00'), ('w', 5, '0x524a00'), ('r', 14, '0x524a00')])
+proc[1]: HB([('r', 18, '0x524a08'), ('w', 20, '0x54dfb8'), ('r', 19, '0x524a08'), ('w', 0, '0x54e443'), ('r', 12, '0x524a00'), ('r', 14, '0x524a00'), ('w', 3, '0x54dfb0'), ('w', 5, '0x524a00'), ('r', 1, '0x54e443'), ('r', 8, '0x524a00'), ('w', 7, '0x524a08')])
 proc[2]: HB([('w', 0, '0x54e443')])
-proc[3]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 3, '0x54dfb0')])
-proc[4]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 3, '0x54dfb0')])
-proc[5]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 3, '0x54dfb0')])
-proc[6]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 7, '0x524a08'), ('w', 3, '0x54dfb0'), ('r', 18, '0x524a08'), ('r', 8, '0x524a00'), ('w', 5, '0x524a00')])
-proc[7]: HB([('w', 0, '0x54e443'), ('r', 1, '0x54e443'), ('w', 7, '0x524a08'), ('w', 3, '0x54dfb0'), ('r', 12, '0x524a00'), ('r', 14, '0x524a00'), ('w', 5, '0x524a00')])
+proc[3]: HB([('w', 0, '0x54e443'), ('w', 3, '0x54dfb0'), ('r', 1, '0x54e443')])
+proc[4]: HB([('w', 0, '0x54e443'), ('w', 3, '0x54dfb0'), ('r', 1, '0x54e443')])
+proc[5]: HB([('w', 0, '0x54e443'), ('w', 3, '0x54dfb0'), ('r', 1, '0x54e443')])
+proc[6]: HB([('w', 7, '0x524a08'), ('w', 0, '0x54e443'), ('r', 8, '0x524a00'), ('w', 3, '0x54dfb0'), ('w', 5, '0x524a00'), ('r', 1, '0x54e443')])
+proc[7]: HB([('w', 7, '0x524a08'), ('r', 18, '0x524a08'), ('w', 0, '0x54e443'), ('r', 12, '0x524a00'), ('r', 14, '0x524a00'), ('w', 3, '0x54dfb0'), ('w', 5, '0x524a00'), ('r', 1, '0x54e443')])
 
 

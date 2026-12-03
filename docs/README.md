@@ -5,6 +5,10 @@ Repository: a clone of [dfava/grace](https://github.com/dfava/grace) with
 telemetry added to `src/grace.py`, a set of test programs, and a working
 patched-TSan pipeline (Go 1.14.15) with unbuffered-channel support in `t2g.py`.
 
+**Grace on the real Go programs:** `./grace_go.sh races/<prog>.go` in WSL
+(one-time `bash setup_tsan.sh`), see [setup.md](setup.md). `src/traces.py`
+is a hand-written replay and does not read the `.go` files.
+
 | Step | What | Status | Notes |
 |---|---|---|---|
 | 1 | Deploy Grace and add telemetry to write/read/send/recv (+ gc) | done | [setup.md](setup.md), [step1-telemetry.md](step1-telemetry.md) |

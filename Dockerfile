@@ -3,7 +3,7 @@
 # (see docs/setup.md); the Docker build itself has not been run yet.
 #
 #   docker build -t grace-lab .
-#   docker run --rm -v "${PWD}:/grace" grace-lab sh /grace/run_tsan_pipeline.sh
+#   docker run --rm -v "${PWD}:/grace" grace-lab bash /grace/run_tsan_pipeline.sh
 #
 # Versions:
 # - Go 1.14.15 (the image below). Go 1.16+ calls __tsan_release_acquire for
@@ -25,4 +25,6 @@ RUN RACE=$(go env GOROOT)/src/runtime/race \
  && cp $RACE/race_linux_amd64.syso $RACE/race_linux_amd64.syso.orig \
  && cp /llvm/compiler-rt/lib/tsan/go/race_linux_amd64.syso $RACE/
 ENV GO111MODULE=off
+# grace_go.sh looks for Go in $GRACE_TOOLCHAIN/go; in this image it is /usr/local/go
+ENV GRACE_TOOLCHAIN=/usr/local
 WORKDIR /grace

@@ -4,7 +4,7 @@
 param([int]$Runs = 10)
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force -Path results | Out-Null
-foreach ($p in "a_basic", "b_asym_chan", "c_safe") {
+foreach ($p in "a_ww", "b_wr", "c_safe") {
     $hits = 0
     for ($i = 1; $i -le $Runs; $i++) {
         $out = & go run -race "races\$p.go" 2>&1 | Out-String

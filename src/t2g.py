@@ -95,19 +95,30 @@ class StateMachine:
 # Set GRACE_RENDEZVOUS=0 to get upstream behaviour.
 SYNC_RENDEZVOUS = os.environ.get("GRACE_RENDEZVOUS", "1") != "0"
 
-def match_racesync(lines, pos, s_acquire, s_release):
-  if pos + 3 >= len(lines):
+def match_racesync(lines, pos, s_acquire, s_release, window=400):
+  """Find the rest of a racesync() block that starts with release(X, A) at
+  lines[pos]: the next three acquire/release lines on the same address A
+  must be acquire(Y) release(Y) acquire(X). Lines of other goroutines may be
+  interleaved in between; the channel lock keeps other operations on A out.
+  Returns (X, Y, A, [indices of the three lines]) or None."""
+  m0 = s_release.match(lines[pos])
+  if not m0:
     return None
-  pats = [s_release, s_acquire, s_release, s_acquire]
-  ms = [pats[i].match(lines[pos+i]) for i in range(4)]
-  if not all(ms):
+  x, a = m0.group(1), int(m0.group(2), 16)
+  found = []
+  for i in range(pos + 1, min(len(lines), pos + window)):
+    m = s_acquire.match(lines[i]) or s_release.match(lines[i])
+    if m and int(m.group(2), 16) == a:
+      kind = "acq" if lines[i].startswith("__tsan_acquire,") else "rel"
+      found.append((i, kind, m.group(1)))
+      if len(found) == 3:
+        break
+  if len(found) != 3:
     return None
-  tids = [m.group(1) for m in ms]
-  addrs = set("0x%x" % int(m.group(2), 16) for m in ms)
-  x, y = tids[0], tids[1]
-  if len(addrs) != 1 or x == y or tids != [x, y, y, x]:
+  (i1, k1, t1), (i2, k2, t2), (i3, k3, t3) = found
+  if (k1, k2, k3) != ("acq", "rel", "acq") or t1 != t2 or t3 != x or t1 == x:
     return None
-  return (x, y, addrs.pop())
+  return (x, t1, "0x%x" % a, [i1, i2, i3])
 
 def rendezvous(gr, snd, rcv, addr):
   ack = addr + "_ack"
@@ -144,11 +155,10 @@ def parse(fhandle):
   s_func_exit = re.compile('__tsan_func_exit,.*,tid=(.*)')
   idx = 0
   lines = fhandle.readlines()
-  skip = 0
+  consumed = set()   # line indices already handled as part of a racesync block
   for pos, line in enumerate(lines):
     idx += 1
-    if skip:
-      skip -= 1
+    if pos in consumed:
       continue
     dbgCtx['idx'] = idx
     dbgCtx['line'] = line
@@ -246,20 +256,24 @@ def parse(fhandle):
     r = s_release.match(line)
     if r and SYNC_RENDEZVOUS:
       # Seminar addition: unbuffered channels. Go's runtime calls racesync()
-      # for a rendezvous, which shows up as four consecutive lines on the
-      # channel address A: release(X) acquire(Y) release(Y) acquire(X).
-      rv = match_racesync(lines, pos, s_acquire, s_release)
+      # for a rendezvous, which shows up as four lines on the
+      # channel address A: release(X) acquire(Y) release(Y) acquire(X),
+      # possibly with lines of other goroutines in between.
+      tid0 = r.group(1)
+      rv = None
+      if curr.get(tid0, "init") in ("init", "send"):   # upstream has no transition here
+        rv = match_racesync(lines, pos, s_acquire, s_release)
       if rv:
-        (x, y, addr) = rv
+        (x, y, addr, idxs) = rv
         if curr.get(x) == "send":
           snd, rcv = x, y
         elif curr.get(y) == "send":
           snd, rcv = y, x
         else:
-          raise AssertionError("racesync without pending chansend: %s" % rv)
+          raise AssertionError("racesync without pending chansend: %s" % (rv,))
         curr[snd] = "init"; ss[snd] = None
         rendezvous(gr, snd, rcv, addr)
-        skip = 3
+        consumed.update(idxs)
         continue
     if r:
       tid = r.group(1)
