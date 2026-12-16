@@ -155,6 +155,9 @@ def parse(fhandle):
   s_func_exit = re.compile('__tsan_func_exit,.*,tid=(.*)')
   idx = 0
   lines = fhandle.readlines()
+  # The program's own output (e.g. print/println) goes to the same stream as
+  # the TSan trace and can end up in front of a trace line. Drop such prefixes.
+  lines = [l[l.find('__tsan_'):] if l.find('__tsan_') > 0 else l for l in lines]
   consumed = set()   # line indices already handled as part of a racesync block
   for pos, line in enumerate(lines):
     idx += 1
