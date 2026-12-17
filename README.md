@@ -188,10 +188,11 @@ grace_go.sh               Go-Programm mit Go -race und Grace prüfen
 setup_tsan.sh             einmalige Einrichtung für grace_go.sh (Linux/WSL)
 src/grace.py              Grace-Engine (HB-Sets) mit Telemetrie
 src/t2g.py                übersetzt die TSan-Ausgabe in Grace-Events
+src/tsan_patch.diff       Patch für ThreadSanitizer (aus Grace)
 src/traces.py             handgeschriebene Abläufe von A–C für Grace
-traces/                   aufgezeichnete Läufe
-docs/                     Setup-Details und Seminarnotizen
 ```
+
+`grace_go.sh` schreibt die vollständigen Logs eines Laufs nach `traces/` (nicht im Repository).
 
 ## Grenzen
 
@@ -202,14 +203,26 @@ docs/                     Setup-Details und Seminarnotizen
   berücksichtigt. `grace_go.sh` braucht Go 1.14, weil neuere Versionen Channel-Operationen anders
   an ThreadSanitizer melden.
 
-## Weiterführend
+## Technische Details
 
-- [docs/setup.md](docs/setup.md): Setup im Detail, Versionen, Änderungen an `t2g.py`
-- [docs/grace-original-README.md](docs/grace-original-README.md): ursprüngliche README von Grace
+- **Go 1.14.15:** Ab Go 1.16 meldet der Go-Runtime Channel-Operationen anders an ThreadSanitizer
+  (`__tsan_release_acquire`), das versteht `t2g.py` nicht.
+- **ThreadSanitizer:** `setup_tsan.sh` nimmt LLVM/compiler-rt auf Stand `080d046c91d2`
+  (März 2020), auf den `src/tsan_patch.diff` von Grace passt, und baut daraus die Race-Runtime für Go.
+- **Änderungen an `src/t2g.py`:** Upstream stürzt bei ungepufferten Channels ab. Diese werden jetzt
+  erkannt und als Nachricht plus Rückmeldung an Grace weitergegeben, sodass beide Seiten
+  voneinander erfahren. Außerdem ignoriert `t2g.py` Programmausgaben, die sich zwischen die
+  TSan-Zeilen schieben.
+- **Telemetrie in `src/grace.py`:** zeigt nach jedem Schritt die HB-Sets aller Threads
+  (abschalten mit `GRACE_TELEMETRY=0`).
+
+## Quellen
+
 - D. Fava, M. Steffen: *Ready, set, Go! Data-race detection and the Go language*,
   SBMF 2019, [arXiv:1910.12643](https://arxiv.org/abs/1910.12643)
 - D. Fava: *Finding and fixing a mismatch between the Go memory model and data-race detector*, SEFM 2020
+- Grace: [github.com/dfava/grace](https://github.com/dfava/grace)
 
 ## Lizenz
 
-Grace: Copyright (c) 2020 Daniel S. Fava, BSD-3-Clause, siehe [LICENSE](LICENSE).
+Grace: Copyright (c) 2020 Daniel S. Fava

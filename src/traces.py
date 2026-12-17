@@ -1,10 +1,10 @@
-"""Hand-written Grace traces that mirror races/a_ww.go, b_wr.go
+"""Hand-written Grace traces that mirror races/a_basic.go, b_asym_chan.go
 and c_safe.go, so the telemetered engine (grace.py) runs right away,
 without the patched-TSan pipeline.
 
 IMPORTANT: this file does NOT read the .go files. Each program is retyped
 here as a fixed list of events, so editing races/*.go changes nothing here.
-To analyse the real Go programs use ../grace_go.sh (see docs/setup.md).
+To analyse the real Go programs use ../grace_go.sh (see README.md).
 
     python traces.py          # run all three
     python traces.py A        # run just one (A, B or C)
@@ -75,7 +75,7 @@ PROGRAMS = {"A": program_a, "B": program_b, "C": program_c}
 
 if __name__ == "__main__":
     print("NOTE: hand-written replay of programs A-C; it does not read races/*.go.")
-    print("      For the real Go programs use grace_go.sh (docs/setup.md).")
+    print("      For the real Go programs use grace_go.sh (README.md).")
     picks = [a.upper() for a in sys.argv[1:]] or list(PROGRAMS)
     summary = []
     for p in picks:
