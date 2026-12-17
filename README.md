@@ -1,201 +1,215 @@
-> **Seminar fork (T4: Vector Clocks vs. HB Sets).** This clone adds
-> telemetry to `src/grace.py`, test programs in `races/` and progress
-> notes in [`docs/`](docs/README.md). The original README follows.
+# Data-Race-Erkennung in Go mit Vector Clocks
 
-# Grace
+Seminar **Deadlock and Data Race Prediction**, Wintersemester 2026/27, Thema **T4**.
 
-Grace is a prototype race detector for Golang based on what we call *happens-before sets* (HB-sets).
+Dieses Repository zeigt an kleinen Go-Programmen, wie der eingebaute Race-Detector von Go
+(`go run -race`, basierend auf ThreadSanitizer) Data Races mit **Vector Clocks** erkennt.
+Jedes Testprogramm gibt dafür seine Vector Clock an jedem Schritt aus, sodass man direkt
+sieht, warum ein Zugriff ein Race ist und ein anderer nicht.
 
-Go ships with a [race detector](https://blog.golang.org/race-detector) built from the ThreadSanitizer library, [TSan](https://github.com/google/sanitizers) which employs the concept of vector-clocks (VCs).   We built Grace to study the trade-offs between VC-based race detection and HB-set based.
+Zum Vergleich dient [Grace](https://github.com/dfava/grace) von Daniel Fava und Martin Steffen,
+ein Detektor, der statt Vector Clocks **Happens-Before-Sets** verwendet. Dieses Repository
+ist ein Fork davon.
 
-Grace treats channels as first class, meaning, it observes send and receive operations on channels, as opposed to acquire/release operations on the locks protecting channel buffer entries.
+## Data Races
 
-For details, check out our [paper on arXiv](https://arxiv.org/abs/1910.12643).
+Ein **Data Race** liegt vor, wenn
 
+1. zwei Threads auf **dieselbe Variable** zugreifen,
+2. **mindestens einer schreibt** und
+3. **nichts die Reihenfolge festlegt**, also keiner vom Zugriff des anderen „weiß“.
 
-### Data races
+Ob ein Thread von etwas weiß, entscheidet sich über Synchronisation. In Go passiert das vor
+allem beim Starten einer Goroutine und über Channels.
 
-Data races can happen when threads cooperate around a pool of shared memory.
-Two concurrent memory accesses constitute a data race if the accesses reference the same memory location and at least one of the accesses is a write.  Here is an example from the [Go memory model](https://golang.org/ref/mem):
+## Vector Clocks
 
-```
-var a string
+### Die Idee
 
-func main() {
-	go func() { a = "hello" }()
-	print(a)
+Jeder Thread führt eine Liste mit **einer Zahl pro Thread**. Bei zwei Threads T1 und T7 also
+`[T1, T7]`. Die Liste beantwortet die Frage:
+
+> Bis zu welchem Schritt weiß ich, was jeder Thread getan hat?
+
+`[2,0]` heißt zum Beispiel: „Ich (T1) bin bei Schritt 2 und weiß von T7 noch gar nichts.“
+
+### Die Regeln
+
+| Ereignis | Was mit der Uhr passiert |
+| :--- | :--- |
+| **Thread starten** (`go func()`) | Der neue Thread bekommt eine Kopie der Uhr und zählt seinen eigenen Eintrag hoch. Der startende Thread zählt ebenfalls weiter. |
+| **Senden** (`ch <- x`) | Die Nachricht trägt eine Kopie der Uhr des Senders mit. Danach zählt der Sender weiter. |
+| **Empfangen** (`<-ch`) | Der Empfänger nimmt pro Eintrag das **Maximum** aus seiner Uhr und der Nachricht. |
+| **Schreiben** einer Variable | Die Variable merkt sich, wer zuletzt geschrieben hat und bei welchem Schritt, z. B. „T1 bei 2“. |
+| **Prüfen** bei jedem Zugriff | Ist mein Eintrag für den letzten Schreiber **≥** seinem Schritt? Wenn nein: **Data Race**. |
+
+Die Uhren müssen dafür nicht gleich sein. Verglichen wird nur der eine Eintrag für den Thread,
+der zuletzt geschrieben hat.
+
+### Beispiel: Programm A
+
+```go
+var counter int
+
+func main() {                   // 1. T1 startet:             vc(T1) = [1,0]
+    done := make(chan bool)
+
+    go func() {                 // 2. Fork: T7 erbt die Uhr:  vc(T7) = [1,1]
+                                //    T1 zählt weiter:        vc(T1) = [2,0]
+        counter++               // 4. T7 greift zu mit [1,1]: kennt T1 nur bis 1 < 2 -> DATA RACE
+        done <- true            // 5. Send: Nachricht trägt [1,1]
+    }()
+
+    counter++                   // 3. T1 schreibt bei Schritt 2
+    <-done                      // 6. Recv: vc(T1) = [2,1] (zu spät)
 }
 ```
 
-The main function invokes an anonymous function; this anonymous function sets the global variable `a` to `hello`.  Note, however, that the call is prepended with the keyword `go`, which makes the callee run in a separate goroutine (or thread); meaning, `main` continues without waiting for the anonymous function to return.
+Die Nummern zeigen die Reihenfolge, in der es in einem typischen Lauf passiert:
 
-Both `main` and the anonymous functions access the same shared variable in a conflicting manner: one of the accesses is a write.  Since both the main and the anonymous functions run in parallel and no synchronization is used, the two accesses are also concurrent. This allows us to conclude that this program has a race.
+| | T1 (main) | T7 (Goroutine) | Check |
+| :--- | :--- | :--- | :--- |
+| 1 | startet: `[1,0]` | | |
+| 2 | startet T7, zählt weiter: `[2,0]` | erbt die Uhr: `[1,1]` | |
+| 3 | `counter++`: Write bei Schritt **2** | | `counter` merkt sich „T1 bei 2“ |
+| 4 | wartet bei `<-done` | `counter++` mit `[1,1]` | kennt T1 nur bis **1** < 2 → **Data Race** |
+| 5 | | sendet „fertig“, Nachricht trägt `[1,1]` | |
+| 6 | empfängt: `[2,1]` | | zu spät |
 
-Because data races can lead to counter intuitive behavior, it is important to detect them.
+Das Race steckt von Anfang an im Code, weil keiner auf den anderen wartet. **Erkannt** wird es
+erst beim zweiten Zugriff, weil erst dann ein fremder Write da ist, den man kennen müsste.
+Kommt T7 zuerst dran, ist es umgekehrt: T1 kennt T7 nur bis 0 < 1, ebenfalls ein Race.
+Ohne Race wäre es, wenn T1 erst `<-done` abwartet und dann `counter++` ausführt.
 
+### Die Warnung von Go lesen
 
-### Data-race detection based on vector clocks
-
-Vector clocks are an efficient way of tracking the relative order of execution of threads (or goroutines).  VCs are based on a notion of local time: each thread keeps track of its own clock; a thread's clock can advance independent from other threads.
-
-Clocks are tracked in vectors.  A vector clock `V` as a function `V : Tid -> Nat`, meaning that `V(t)` is the value of the clock associated with a thread-id `t` according to the vector-clock `V`.
-
-
-Vector clocks can be used for race detection as follows:
-
-Each thread `t` is given a vector clock, `C_t` where it keeps track of two things:
-1. `C_t(t)` records the current time at  `t`, and
-2. for another thread `u`, `C_t(u)` records the time of the most recent operation performed by `u` that is known to `t`.  In other words, `u`'s clock can advance without `t` knowing of it. The entry `C_t(u)` is the time of the most recent operation performed by `u` that `t` is aware of.
-
-Recall that, intuitively, a race is when a thread attempts to access a variable without the thread being "aware" of some previous access to that variable. So, when a thread `t` *attempts to write* to variable `z`, the thread must be aware of the previously occurring reads and writes to `z`. When a thread `t` *attempts to read* from `z`, the thread must be aware of the previous writes to `z` (since the are no read-read conflicts, there is no need for `t` to know of prior reads to `z`).
-
-A race detector, then, keeps track of the accesses to each variable. Take one of the early VC-based race detection algorithms, known as [Djit](https://dl.acm.org/doi/10.1145/781498.781529), as example.  There, each variable `z` is associated with two vector clocks: one for read accesses, `R_z`, and another for writes, `W_z`.
-When `t` attempts to write to `z`, a race is flagged when either:
-- there exist some write to `z` not known to `t`, meaning `C_t ⊑ W_z`, or
-- there exist some read from `z` not known to `t`, meaning `C_t ⊑ R_z`.
-
-When `t` attempts to read from `z`, a race is flagged when there exists a prior write not known to the thread, meaning `C_t ⊑ W_z`.  (As discussed previously, there is no need to check `R_z` when a read is attempted since there are no read-read conflicts).
-
-When a thread succeeds in accessing memory, the vector clock of the memory location is updated to reflect the time of the access.  Precisely, when a thread `t` writes to `z`, the clock `W_z(t)` is updated to `C_t(t)`.  If, instead, the access is a read, then `R_z(t)` is updated to `C_t(t)`.
-
-Although we won't explore this in detail here, it's worth pointing out that the detector described in the previous paragraph can be improved.  As opposed to remembering writes to `z` in a vector clock `W_z`, a detector can remember only the clock and the thread identifier associated with the most recent write to `z`.  Similarly, the detector does not need to track all reads from `z` but only the reads that have accumulated after the most recent write.  This improvement over Djit lead to an algorithm known as [FastTrack](https://dl.acm.org/doi/abs/10.1145/1542476.1542490).
-
-The last piece of the puzzle is how a thread's vector clock is updated.  Threads "learn" about each other's progress when they synchronize.  In the case of Go, synchronization is done via message passing.  In the case of locks, synchronization is done via `acquire` and `release` operations.
-
-Each lock `m` is associated with a vector clock `L_m`. When a thread `t` acquires `m`, the thread learns about about memory accesses performed by the thread who last released the lock.  More precisely, the vector clock of the thread, `C_t`, is updated to `C_t ⊔ L_m`.  When a thread `t` releases a lock `m`, the vector clock of the lock, `L_m`, is updated to `C_t` and thread's clock is advanced, meaning `C_t(t) := C_t(t)+1`.
-
-
-### Data-race detection based on happens-before sets
-
-In the happens-before set approach, a memory location keeps track of the most recent write onto that location, and of the most recent reads that accumulated after the write.  Technically, not all reads need to be recorded, only the most recent reads that are not ordered.  For example, if thread `t` reads from `z` and then reads again, the second read subsumes the first.  Similarly, a thread keeps track of the reads and writes to memory that it is "aware of".
-
-The difference with vector-clocks is that we track individual accesses, which means that we consume more memory.  Vector-clock based race detectors have a worst-case memory consumption of `O(τ)` per thread, where `τ` is the number of entries in the vector, which is capped by the number of threads spawn during execution.  The per-thread memory consumption of happens-before sets is `O(ντ)` where `ν` is the number of shared variables in a program.
-
-Vector clocks' memory efficiency, when compared to happens-before sets, come from VC's ability to succinctly capture the per-thread accesses that take place in between advances of a clock. A thread's clock is advanced when the thread releases a lock. All accesses made by a thread `t` in a given clock `c` are captured by the clock: if another thread `u` "knows" the value `c` of `t`'s clock, then `u` is in *happens-after* with all accesses made by `t`---that is, all accesses up to when `t`'s clock was advanced to `c + 1`. In contrast, the happens-before set representation is much more coarse. We keep track of individual accesses, as opposed to lumping them together into a clock number. This coarseness explains the extra factor of `ν` in the worst-case analysis of the happens-before set solution. Although being a disadvantage in the worst case scenario, happens-before sets do provide some benefits.
-
-The vector clocks associated with threads and locks grow monotonically. By growing monotonically we do not mean that time marches forward to increasing clock values. Instead, we mean that the number of clocks in a vector grows without provisions for the removal of entries. This growth can lead to the accumulation of "stale" information, where by stale we mean information that is not useful from the point of view of race detection. This growth stands in contrast to HB-set's approach to garbage collection. Stale information is purged from happens-before sets, which means they can shrink back to size zero after having grown in size.
-
-
-We conjecture that an approach that purges stale information from VCs, similar to HB-set's notion of garbage collection, would be highly be beneficial.
-
-
-### Grace's implementation
-
-We wrote a prototype of Grace, a happens-before-set based race detector for Go. The race detector observes and tracks relevant events from the execution of a Go program.  The events are:
-
-- `go`, goroutine initialization,
-- `read` and `write` events to a variable, and
-- operations on channels, `send`, `recv`, `close`
-
-The prototype is written in Python, in `grace.py`.
-
-The prototype can be fed traces "manually" by calling functions in the `Grace` class.  The prototype can also consume traces from TSan, using a layer `t2g.py` that translates calls to TSan into Grace events.  To that end, TSan needs to be recompiled as to print certain calls from the Go runtime; see `tsan_patch.diff`.
-
-
-### TSan and Go
-
-Go ships with a race detector based on [TSan](https://github.com/google/sanitizers), which can be invoked with the `-race` command line flag:
-
-```
-go run -race my_program.go
+```sh
+go run -race races/a_ww.go
 ```
 
-To see what `-race` does, we can compile (but not link) a Go program and inspect the object file produced.  Take the `producer_consumers.go` file in `src/examples`:
-
 ```
-$ go tool compile -race producer_consumers.go
-$ go tool objdump producer_consumers.o
-```
+T1 start: vc = [1,0]
+T1 nach go: vc = [2,0]
+T1 counter++: vc = [2,0]
+T7 start: vc = [1,1]
+==================
+WARNING: DATA RACE
+Read at 0x000000600850 by goroutine 7:
+  main.main.func1()
+      a_ww.go:25
 
-The first line above compiles the example and creates the file `producer_consumer.o`, the second line dumps the contents of the object file so we can read it.
-If you search for the word `race` in the disassemble, you'll see many calls to things like `runtime.racefuncenter`, `runtime.racefuncexit`, `runtime.raceread` or `runtime.racewrite`.  These are calls into the race detector.  If you have the [Go sources](https://github.com/golang/go.git) available to follow along,  you can see that these functions are declared in `go/src/runtime/race.go`, but where/how are they implemented?  They are "implemented" in a platform specific way, inside the `race_amd64.s`, `race_arm64.s`, and `race_ppc64le.s` assembly files, depending on the architecture.  The word "implementation" is in quotes since the implementation is simply some thunk code that calls out to something else.  Here is the "implementation" of `raceread` which simply calls out to `__tsan_read` passing some arguments:
+Previous write at 0x000000600850 by main goroutine:
+  main.main()
+      a_ww.go:34
 
-```
-// func runtime·raceread(addr uintptr)
-// Called from instrumented code.
-TEXT  runtime·raceread(SB), NOSPLIT, $0-8
-  MOVD  addr+0(FP), R1
-  MOVD  LR, R2
-  // void __tsan_read(ThreadState *thr, void *addr, void *pc);
-  MOVD  $__tsan_read(SB), R9
-  JMP racecalladdr<>(SB)
-```
-
-The actual implementation is in TSan, which ships with Go as a library.  The location of the TSan library is the following:
-
-```
-`go env GOTOOLDIR`/../../../src/runtime/race
+Goroutine 7 (running) created at:
+  main.main()
+      a_ww.go:22
+==================
+T7 counter++: vc = [1,1]
+T1 nach recv: vc = [2,1]
+counter = 2
+Found 1 data race(s)
 ```
 
-Go ships with TSan in a `.syso` library file built for your OS and architecture.  For example, on Ubuntu we have:
+| Teil der Warnung | Bedeutung |
+| :--- | :--- |
+| `Read at … by goroutine 7`, Zeile 25 | T7 greift auf `counter` zu |
+| `Previous write at … by main goroutine`, Zeile 34 | T1 hat vorher geschrieben |
+| `Goroutine 7 created at`, Zeile 22 | hier wurde T7 gestartet |
 
-```
-$ cd `go env GOTOOLDIR`/../../../src/runtime/race
-$ pwd
-/usr/lib/go-1.10/src/runtime/race
-$ ls *.syso
-race_linux_amd64.syso
-```
+Dieselbe Adresse, ein Write, zwei Threads und keiner weiß vom anderen: Das ist ein Data Race.
+Die `vc`-Zeilen zeigen den Grund: T7 hat `[1,1]`, der Write von T1 war bei Schritt 2.
 
-while on Mac:
+Dass Go „Read“ meldet, liegt daran, dass `counter++` erst liest und dann schreibt.
+Welcher Thread zuerst dran ist, kann sich von Lauf zu Lauf ändern; es bleibt dasselbe Race.
 
-```
-$ cd `go env GOTOOLDIR`/../../../src/runtime/race
-$ pwd
-/usr/local/Cellar/go/1.13.5/libexec/src/runtime/race
-$ ls *.syso
-race_darwin_amd64.syso
-```
+## Testprogramme
 
-We can thus change the behavior of the race detector by checking out TSan from [sources](https://git.llvm.org/git/compiler-rt.git), modifying it, and replacing the `.syso` file ships by copying over our own `.syso`.  (On Ubuntu, Go can be installed as a [snap](https://en.wikipedia.org/wiki/Snappy_(package_manager)).  Modifying contents of a snap can be tricky.  Instead, I recommend installing Go with `apt` so it's easier for us to replace the race detector.)
+| Programm | Was passiert | Was die Vector Clock zeigt | Ergebnis |
+| :--- | :--- | :--- | :--- |
+| [`races/a_ww.go`](races/a_ww.go) | zwei Goroutinen erhöhen `counter`, main wartet zu spät | T7 kennt T1 nur bis 1, Write bei 2 | **Race** |
+| [`races/b_wr.go`](races/b_wr.go) | Worker schreibt `result` erst **nach** dem Senden | über den Channel kam nur T7 bis 1, Write bei 2 | **Race** |
+| [`races/c_safe.go`](races/c_safe.go) | Token-Ring über 4 Goroutinen, nur der Token-Halter greift zu | jeder kennt den Schritt seines Vorgängers | kein Race |
 
-#### Applying patch to TSan
+Ausführen unter Linux/WSL oder unter Windows (dort braucht `-race` einen C-Compiler und `CGO_ENABLED=1`):
 
-The modifications that we have done for Grace are simple: it mostly involves printing information about the calls to TSan to the console.  So, when a Go program is run with `-race`, we get lots of output.  We gather the output and feed it to the `t2g.py` script (short of Tsan-to-Grace), which converts this printed out text into calls to Grace.
-
-To apply our patch to TSan, check TSan out from source, copy the diff file over and apply it:
-
-```
-$ git clone https://git.llvm.org/git/compiler-rt.git
-$ cd compiler-rt
-$ cd path_to_grace/src/tsan_patch.diff .
-$ git apply tsan_patch.diff
-
+```sh
+go run -race races/a_ww.go
+go run -race races/b_wr.go
+go run -race races/c_safe.go
 ```
 
-The Go compiler lives in `compiler-rt/lib/tsan/go`, and can be built by running the `buildgo.sh` script.  Running the script will create a `.syso` file that should then be copied to the directory:
+Die Vector Clocks in den Programmen werden **von Hand** nach denselben Regeln mitgeführt wie in
+ThreadSanitizer, denn die internen Uhren von TSan gibt Go nicht heraus. Die Ausgabe nutzt
+bewusst das eingebaute `print` statt `fmt`, weil `fmt` intern synchronisiert und das Race
+sonst verdecken könnte.
+
+## Vergleich: Vector Clocks vs. Happens-Before-Sets (Grace)
+
+Grace stellt dieselbe Frage („Weiß ich von der letzten Änderung?“), speichert das Wissen aber
+anders: nicht als Zahl pro Thread, sondern als Menge der konkreten Zugriffe.
+
+| | Vector Clocks (Go `-race`) | HB-Sets (Grace) |
+| :--- | :--- | :--- |
+| Was ein Thread speichert | eine Zahl pro Thread | die konkreten Zugriffe, die er kennt |
+| Race-Check | eigener Eintrag für den Schreiber ≥ Schritt des Writes | letzter Write ∈ eigenes Set |
+| Synchronisation | Maximum pro Eintrag | Vereinigung der Sets |
+| Speicher | O(T), wächst nur | Worst Case O(V·T), schrumpft durch Garbage Collection |
+| Beendete Threads | bleiben in der Uhr | können entfernt werden |
+
+### Beide Detektoren auf demselben Lauf
+
+`grace_go.sh` führt ein Go-Programm einmal aus und wertet den Lauf mit Go `-race` und mit Grace aus
+(Linux/WSL, einmalig `bash setup_tsan.sh`; baut Go 1.14.15 mit gepatchtem ThreadSanitizer nach
+`~/grace-toolchain`):
+
+```sh
+./grace_go.sh races/a_ww.go
+```
 
 ```
-`go env GOTOOLDIR`/../../../src/runtime/race
+=== races/a_ww.go
+  program output: counter = 2
+  Go -race:       RACE (1 report(s))
+  Grace:          RACE: write-read on main.counter; write-write on main.counter
 ```
 
+Bei allen drei Testprogrammen kommen beide zum selben Ergebnis. Vollständige Logs:
+`traces/<name>.tsan.txt` und `traces/<name>.grace.txt`. Wie Grace Schritt für Schritt arbeitet,
+zeigt `cd src && python traces.py B` (handgeschriebene Abläufe, liest die `.go`-Dateien nicht).
 
-#### From `acquire` and `release` to `sends` and `receives`
-
-When a Go program is compiled, channel operations (like sends and receives) translate to calls into the Go runtime.  Channels are implemented in `go/src/runtime/chan.go`.  When race detection is enabled with `-race`, a successful send onto a channel (function `chansend` in `chan.go`) yields three calls to TSan: first a call to `__tsan_readpc`, then a call to `__tsan_acquire`, and then `__tsan_release`.  The call to `__tsan_readpc` passes along a pointer to the `chansend` function in the runtime.  If you have [applied our patch to TSan](#Applying-patch-to-TSan), when you run with `-race` a Go program that uses channels, you will see text like this being printed:
-
-```
-__tsan_read_pc,0x000001383428,tid=5,0x00c42009a070,0x000000481c03,0x000000431741,chansend
-__tsan_read,0x000001393468,tid=6,0x0000004feb88,0x000000481cd9
-__tsan_acquire,0x000001383428,tid=5,0x00c42009a0d0
-__tsan_read_pc,0x000001393468,tid=6,0x00c42009a070,0x000000481cf3,0x000000431741,chansend
-__tsan_release,0x000001383428,tid=5,0x00c42009a0d0
-```
-
-There is a bit to unpack here.  The first thing to notice is that these prints involve activities from two different threads: one with `tid=5` and another from `tid=6`.  Focusing on `tid=5`, the first is a call to `__tsan_read_pc` passing the address of `chansend` as an argument.  This line tells us that a send is starting.  The third and the last line are the lock acquisition and release protecting the entry in the channel's buffer where the message is placed.  Note that the fourth line is also a `chansend`, but from `tid=6`.  In other words, channel sends and receives from different threads can be interleaved.
-
-TSan works at the level of locks; channels are not a first-class concept.  Grace, on the other hand, works at the realm of channels, there are no locks.
-We thus put the sequence of calls to TSan (`__tsan_readpc`, `__tsan_acquire`, and `__tsan_release`) back together and interpret them as a send operation on a particular channel.  Similarly, we can reinterpret calls to TSan related to the closing-of and receiving-from from a channel.
-
-
-### Citing
+## Aufbau
 
 ```
-@InProceedings{fava.steffen:sbmf19,
-  author    = "Daniel Fava and Martin Steffen",
-  title     = "Ready, set, {G}o! {D}ata-race detection and the {G}o language",
-  booktitle = "To appear in the pre-proceedings of the Brazilian Symposium on Formal Methods (SBMF)",
-  year      = 2019,
-  note      = "\url{http://arxiv.org/abs/1910.12643} ",
-}
+races/                    Testprogramme mit Vector-Clock-Ausgabe
+präsentation.md           Folien
+grace_go.sh               Go-Programm mit Go -race und Grace prüfen
+setup_tsan.sh             einmalige Einrichtung für grace_go.sh (Linux/WSL)
+src/grace.py              Grace-Engine (HB-Sets) mit Telemetrie
+src/t2g.py                übersetzt die TSan-Ausgabe in Grace-Events
+src/traces.py             handgeschriebene Abläufe von A–C für Grace
+traces/                   aufgezeichnete Läufe
+docs/                     Setup-Details und Seminarnotizen
 ```
+
+## Grenzen
+
+- **Nur der ausgeführte Lauf:** Vector Clocks und HB-Sets prüfen nur, was tatsächlich passiert ist.
+  Ein Race, das in einem Lauf nicht vorkommt oder durch zufällige Synchronisation verdeckt wird,
+  wird nicht gemeldet.
+- **Grace** kennt nur Channels: `close`, `select`, `sync.Mutex` und `sync.WaitGroup` werden nicht
+  berücksichtigt. `grace_go.sh` braucht Go 1.14, weil neuere Versionen Channel-Operationen anders
+  an ThreadSanitizer melden.
+
+## Weiterführend
+
+- [docs/setup.md](docs/setup.md): Setup im Detail, Versionen, Änderungen an `t2g.py`
+- [docs/grace-original-README.md](docs/grace-original-README.md): ursprüngliche README von Grace
+- D. Fava, M. Steffen: *Ready, set, Go! Data-race detection and the Go language*,
+  SBMF 2019, [arXiv:1910.12643](https://arxiv.org/abs/1910.12643)
+- D. Fava: *Finding and fixing a mismatch between the Go memory model and data-race detector*, SEFM 2020
+
+## Lizenz
+
+Grace: Copyright (c) 2020 Daniel S. Fava, BSD-3-Clause, siehe [LICENSE](LICENSE).
